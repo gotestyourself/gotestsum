@@ -54,6 +54,8 @@ type TestEvent struct {
 	Elapsed float64
 	// Output of test or benchmark
 	Output string
+	// OutputType classifies an output event when supplied by test2json.
+	OutputType string `json:",omitempty"`
 	// raw is the raw JSON bytes of the event
 	raw []byte
 	// RunID from the ScanConfig which produced this test event.
@@ -96,6 +98,8 @@ type Package struct {
 	// output printed by test cases, indexed by TestCase.ID. Package output is
 	// saved with key 0.
 	output map[int][]string
+	// errorOutput contains only output explicitly classified as an error.
+	errorOutput map[int][]string
 	// coverage stores the code coverage output for the package without the
 	// trailing newline (ex: coverage: 91.1% of statements).
 	coverage string
@@ -185,7 +189,17 @@ func (p *Package) WriteOutputTo(out io.StringWriter, id int) error {
 // then all output for every subtest under the root test is returned.
 // See https://github.com/golang/go/issues/29755.
 func (p *Package) OutputLines(tc TestCase) []string {
-	lines := p.output[tc.ID]
+	return p.outputLines(tc, p.output)
+}
+
+// ErrorOutputLines returns the error output from the same tests as OutputLines.
+// Older test binaries and failures without classified errors may have no lines.
+func (p *Package) ErrorOutputLines(tc TestCase) []string {
+	return p.outputLines(tc, p.errorOutput)
+}
+
+func (p *Package) outputLines(tc TestCase, output map[int][]string) []string {
+	lines := output[tc.ID]
 
 	// If this is a subtest, or a root test case with subtest failures the
 	// subtest failure output should contain the relevant lines, so we don't need
@@ -197,19 +211,25 @@ func (p *Package) OutputLines(tc TestCase) []string {
 	result := make([]string, 0, len(lines)+1)
 	result = append(result, lines...)
 	for _, sub := range p.subTests[tc.ID] {
-		result = append(result, p.output[sub]...)
+		result = append(result, output[sub]...)
 	}
 	return result
 }
 
-func (p *Package) addOutput(id int, output string) {
-	if strings.HasPrefix(output, "panic: ") {
+func (p *Package) addOutput(id int, event TestEvent) {
+	if strings.HasPrefix(event.Output, "panic: ") {
 		p.panicked = true
 	}
-	if strings.HasPrefix(output, "WARNING: DATA RACE") {
+	if strings.HasPrefix(event.Output, "WARNING: DATA RACE") {
 		p.hasDataRace = true
 	}
-	p.output[id] = append(p.output[id], output)
+	p.output[id] = append(p.output[id], event.Output)
+	if event.OutputType == "error" || event.OutputType == "error-continue" {
+		if p.errorOutput == nil {
+			p.errorOutput = make(map[int][]string)
+		}
+		p.errorOutput[id] = append(p.errorOutput[id], event.Output)
+	}
 }
 
 type TestName string
@@ -242,11 +262,13 @@ func (n TestName) Parent() string {
 
 func (p *Package) removeOutput(id int) {
 	delete(p.output, id)
+	delete(p.errorOutput, id)
 
 	skipped := tcIDSet(p.Skipped)
 	for _, sub := range p.subTests[id] {
 		if _, isSkipped := skipped[sub]; !isSkipped {
 			delete(p.output, sub)
+			delete(p.errorOutput, sub)
 		}
 	}
 }
@@ -428,7 +450,7 @@ func (p *Package) addEvent(event TestEvent) {
 		if isShuffleSeedOutput(event.Output) {
 			p.shuffleSeed = strings.TrimRight(event.Output, "\n")
 		}
-		p.addOutput(0, event.Output)
+		p.addOutput(0, event)
 	}
 }
 
@@ -472,12 +494,12 @@ func (p *Package) addTestEvent(event TestEvent) {
 			p.testTimeoutPanicInTest = event.Test
 		}
 		if p.testTimeoutPanicInTest == event.Test {
-			p.addOutput(0, event.Output)
+			p.addOutput(0, event)
 			return
 		}
 
 		tc := p.running[event.Test]
-		p.addOutput(tc.ID, event.Output)
+		p.addOutput(tc.ID, event)
 		return
 	case ActionAttr:
 		p.running[event.Test] = tc.addAttribute(event.Key, event.Value)

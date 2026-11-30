@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/xml"
 	"io"
 	"os"
 	"path/filepath"
@@ -136,6 +137,65 @@ func TestWriteJunitFile_CreatesDirectory(t *testing.T) {
 
 	_, err = os.Stat(junitFile)
 	assert.NilError(t, err)
+}
+
+func TestWriteJunitFile_FilterFailureOutput(t *testing.T) {
+	const events = `{"Action":"run","Package":"p","Test":"TestCreate"}
+{"Action":"output","Package":"p","Test":"TestCreate","OutputType":"frame","Output":"=== RUN   TestCreate\n"}
+{"Action":"output","Package":"p","Test":"TestCreate","Output":"setup log\n"}
+{"Action":"output","Package":"p","Test":"TestCreate","OutputType":"error","Output":"creation failed\n"}
+{"Action":"output","Package":"p","Test":"TestCreate","OutputType":"error-continue","Output":"    invalid value\n"}
+{"Action":"fail","Package":"p","Test":"TestCreate"}
+{"Action":"run","Package":"p","Test":"TestLegacy"}
+{"Action":"output","Package":"p","Test":"TestLegacy","Output":"only available failure detail\n"}
+{"Action":"fail","Package":"p","Test":"TestLegacy"}
+{"Action":"fail","Package":"p"}`
+	const failure = "creation failed\n    invalid value\n"
+	const full = "=== RUN   TestCreate\nsetup log\n" + failure
+	t.Setenv("GOVERSION", "go1.27.4")
+	for _, tc := range []struct {
+		name       string
+		flags      []string
+		wantBody   string
+		wantStdout string
+	}{
+		{name: "default", wantBody: full},
+		{
+			name:       "filtered",
+			flags:      []string{"--junitfile-filter-failure-output"},
+			wantBody:   failure,
+			wantStdout: full,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "junit.xml")
+			flags, opts := setupFlags("gotestsum")
+			assert.NilError(t, flags.Parse(append([]string{"--junitfile", file}, tc.flags...)))
+			exec, err := testjson.ScanTestOutput(testjson.ScanConfig{
+				Stdout: strings.NewReader(events),
+			})
+			assert.NilError(t, err)
+			assert.NilError(t, writeJUnitFile(opts, exec))
+
+			data, err := os.ReadFile(file)
+			assert.NilError(t, err)
+			var report struct {
+				Suites []struct {
+					Cases []junitxml.JUnitTestCase `xml:"testcase"`
+				} `xml:"testsuite"`
+			}
+			assert.NilError(t, xml.Unmarshal(data, &report))
+			assert.Equal(t, len(report.Suites), 1)
+			cases := report.Suites[0].Cases
+			assert.Equal(t, len(cases), 2)
+			assert.Equal(t, cases[0].Name, "TestCreate")
+			assert.Equal(t, cases[0].Failure.Contents, tc.wantBody)
+			assert.Equal(t, cases[0].SystemOut, tc.wantStdout)
+			assert.Equal(t, cases[1].Name, "TestLegacy")
+			assert.Equal(t, cases[1].Failure.Contents, "only available failure detail\n")
+			assert.Equal(t, cases[1].SystemOut, "")
+		})
+	}
 }
 
 func TestScanTestOutput_TestTimeoutPanicRace(t *testing.T) {

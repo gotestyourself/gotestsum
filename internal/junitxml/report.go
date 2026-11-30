@@ -51,6 +51,7 @@ type JUnitTestCase struct {
 	Properties  *JUnitProperties  `xml:"properties,omitempty"`
 	SkipMessage *JUnitSkipMessage `xml:"skipped,omitempty"`
 	Failure     *JUnitFailure     `xml:"failure,omitempty"`
+	SystemOut   string            `xml:"system-out,omitempty"`
 }
 
 // JUnitSkipMessage contains the reason why a testcase was skipped.
@@ -84,6 +85,7 @@ type Config struct {
 	FormatTestCaseClassname FormatFunc
 	HideEmptyPackages       bool
 	HideSkippedTests        bool
+	FilterFailureOutput     bool
 	// This is used for tests to have a consistent timestamp
 	customTimestamp string
 	customElapsed   string
@@ -137,7 +139,7 @@ func generate(exec *testjson.Execution, cfg Config) JUnitTestSuites {
 			Tests:      pkg.Total,
 			Time:       formatDurationAsSeconds(pkg.Elapsed()),
 			Properties: packageProperties(version),
-			TestCases:  packageTestCases(pkg, cfg.FormatTestCaseClassname),
+			TestCases:  packageTestCases(pkg, cfg.FormatTestCaseClassname, cfg.FilterFailureOutput),
 			Failures:   len(pkg.Failed),
 			Skipped:    len(pkg.Skipped),
 			Timestamp:  cfg.customTimestamp,
@@ -193,7 +195,7 @@ func goVersion() string {
 	return strings.TrimPrefix(strings.TrimSpace(string(out)), "go version ")
 }
 
-func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnitTestCase {
+func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc, filterFailureOutput bool) []JUnitTestCase {
 	cases := []JUnitTestCase{}
 
 	if pkg.TestMainFailed() {
@@ -212,6 +214,12 @@ func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnit
 		jtc.Failure = &JUnitFailure{
 			Message:  "Failed",
 			Contents: strings.Join(pkg.OutputLines(tc), ""),
+		}
+		if filterFailureOutput {
+			if failure := strings.Join(pkg.ErrorOutputLines(tc), ""); failure != "" {
+				jtc.SystemOut = jtc.Failure.Contents
+				jtc.Failure.Contents = failure
+			}
 		}
 		cases = append(cases, jtc)
 	}
