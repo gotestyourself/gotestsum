@@ -117,6 +117,11 @@ accept the following values:
 * `relative` - a package path relative to the root of the repository
 * `full` - the full package path (default)
 
+Use `--junitfile-filter-failure-output` to put the error lines identified by Go
+1.27 or later in each failed test's `<failure>` body. The complete test output
+is then available in `<system-out>`. A failure without classified error lines
+keeps its full output in `<failure>`. This also covers older Go versions and
+tests that call `t.Log` followed by `t.Fail`.
 
 Note: If Go is not installed, or the `go` binary is not in `PATH`, the `GOVERSION`
 environment variable can be set to remove the "failed to lookup go version for junit xml"
