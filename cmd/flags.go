@@ -38,7 +38,7 @@ func (s *hideSummaryValue) Set(val string) error {
 			return fmt.Errorf("value must be one or more of: %s",
 				testjson.SummarizeAll.String())
 		}
-		s.value -= summary
+		s.value &^= summary
 	}
 	return nil
 }

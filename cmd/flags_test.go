@@ -26,6 +26,12 @@ func TestNoSummaryValue_SetAndString(t *testing.T) {
 	})
 }
 
+func TestHideSummaryRepeatedSection(t *testing.T) {
+	flags, opts := setupFlags("gotestsum")
+	assert.NilError(t, flags.Parse([]string{"--hide-summary=errors", "--hide-summary=errors"}))
+	assert.Equal(t, opts.hideSummary.String(), "errors")
+}
+
 func TestStringSlice(t *testing.T) {
 	value := "one \ntwo  three\n\tfour\t five   \n"
 	var v []string
