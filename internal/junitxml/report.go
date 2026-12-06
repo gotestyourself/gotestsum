@@ -127,19 +127,21 @@ func generate(exec *testjson.Execution, cfg Config) JUnitTestSuites {
 			continue
 		}
 
-		if cfg.HideSkippedTests && len(pkg.Skipped) > 0 {
-			pkg.Total -= len(pkg.Skipped)
-			pkg.Skipped = nil
+		tests := pkg.Total
+		skipped := len(pkg.Skipped)
+		if cfg.HideSkippedTests {
+			tests -= skipped
+			skipped = 0
 		}
 
 		junitpkg := JUnitTestSuite{
 			Name:       cfg.FormatTestSuiteName(pkgname),
-			Tests:      pkg.Total,
+			Tests:      tests,
 			Time:       formatDurationAsSeconds(pkg.Elapsed()),
 			Properties: packageProperties(version),
-			TestCases:  packageTestCases(pkg, cfg.FormatTestCaseClassname),
+			TestCases:  packageTestCases(pkg, cfg.FormatTestCaseClassname, cfg.HideSkippedTests),
 			Failures:   len(pkg.Failed),
-			Skipped:    len(pkg.Skipped),
+			Skipped:    skipped,
 			Timestamp:  cfg.customTimestamp,
 		}
 		if cfg.customTimestamp == "" {
@@ -193,7 +195,7 @@ func goVersion() string {
 	return strings.TrimPrefix(strings.TrimSpace(string(out)), "go version ")
 }
 
-func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnitTestCase {
+func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc, hideSkippedTests bool) []JUnitTestCase {
 	cases := []JUnitTestCase{}
 
 	if pkg.TestMainFailed() {
@@ -216,12 +218,14 @@ func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnit
 		cases = append(cases, jtc)
 	}
 
-	for _, tc := range pkg.Skipped {
-		jtc := newJUnitTestCase(tc, formatClassname)
-		jtc.SkipMessage = &JUnitSkipMessage{
-			Message: strings.Join(pkg.OutputLines(tc), ""),
+	if !hideSkippedTests {
+		for _, tc := range pkg.Skipped {
+			jtc := newJUnitTestCase(tc, formatClassname)
+			jtc.SkipMessage = &JUnitSkipMessage{
+				Message: strings.Join(pkg.OutputLines(tc), ""),
+			}
+			cases = append(cases, jtc)
 		}
-		cases = append(cases, jtc)
 	}
 
 	for _, tc := range pkg.Passed {

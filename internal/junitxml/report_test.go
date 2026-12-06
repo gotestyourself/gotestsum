@@ -66,6 +66,23 @@ func TestWrite_HideSkippedTests(t *testing.T) {
 	})
 	assert.NilError(t, err)
 	golden.Assert(t, out.String(), "junitxml-report-hide-skipped-tests.golden")
+
+	assert.Equal(t, exec.Total(), 59)
+	assert.Equal(t, len(exec.Skipped()), 5)
+	assert.Equal(t, len(exec.Failed()), 13)
+	assert.Equal(t, len(exec.Errors()), 1)
+
+	goodPkg := exec.Package("gotest.tools/gotestsum/testjson/internal/good")
+	assert.Equal(t, goodPkg.Total, 18)
+	assert.Equal(t, len(goodPkg.Skipped), 2)
+	assert.Equal(t, len(goodPkg.Passed), 16)
+	assert.Equal(t, len(goodPkg.Failed), 0)
+
+	withFailsPkg := exec.Package("gotest.tools/gotestsum/testjson/internal/withfails")
+	assert.Equal(t, withFailsPkg.Total, 29)
+	assert.Equal(t, len(withFailsPkg.Skipped), 3)
+	assert.Equal(t, len(withFailsPkg.Passed), 22)
+	assert.Equal(t, len(withFailsPkg.Failed), 4)
 }
 
 func TestWrite_WithAttributes(t *testing.T) {
