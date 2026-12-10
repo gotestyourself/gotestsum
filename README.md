@@ -385,6 +385,11 @@ directories under the current
 directory with at least one `.go` file will be watched.
 Use the `--packages` flag to specify a different list.
 
+Use `gotestsum --watch --watch-run-on-start` to run the selected tests once
+before waiting for file changes. The first run uses the same package selection
+and arguments as a normal run, from the current directory. Later changes
+still run tests for the changed package.
+
 If `--watch` is used with a command line that includes the name of one or more
 packages as command line arguments (ex: `gotestsum --watch -- ./...` or
 `gotestsum --watch -- ./extrapkg`), the

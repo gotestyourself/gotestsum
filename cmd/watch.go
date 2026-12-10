@@ -16,7 +16,7 @@ func runWatcher(opts *options) error {
 	defer cancel()
 
 	w := &watchRuns{opts: *opts}
-	return filewatcher.Watch(ctx, opts.packages, opts.watchClear, w.run)
+	return filewatcher.Watch(ctx, opts.packages, opts.watchClear, opts.watchRunOnStart, w.run)
 }
 
 type watchRuns struct {
@@ -43,13 +43,15 @@ func (w *watchRuns) run(event filewatcher.Event) error {
 	}
 
 	var dir string
-	if w.opts.watchChdir {
+	if w.opts.watchChdir && event.PkgPath != "" {
 		dir, event.PkgPath = event.PkgPath, "./"
 	}
 
 	opts := w.opts // shallow copy opts
 	opts.packages = append([]string{}, opts.packages...)
-	opts.packages = append(opts.packages, event.PkgPath)
+	if event.PkgPath != "" {
+		opts.packages = append(opts.packages, event.PkgPath)
+	}
 	opts.packages = append(opts.packages, event.Args...)
 
 	var err error

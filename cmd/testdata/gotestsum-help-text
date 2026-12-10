@@ -32,6 +32,7 @@ Flags:
       --watch                                       watch go files, and run tests when a file is modified
       --watch-chdir                                 in watch mode change the working directory to the directory with the modified file before running tests
       --watch-clear                                 in watch mode clear screen when rerun tests
+      --watch-run-on-start                          in watch mode run the selected tests once before waiting for changes
 
 Formats:
     dots                     print a character for each test
