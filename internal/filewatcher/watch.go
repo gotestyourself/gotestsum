@@ -19,7 +19,8 @@ import (
 const maxDepth = 7
 
 type Event struct {
-	// PkgPath of the package that triggered the event.
+	// PkgPath of the package that triggered the event. Empty uses the
+	// original package selection.
 	PkgPath string
 	// Args will be appended to the command line args for 'go test'.
 	Args []string
@@ -38,7 +39,7 @@ type Event struct {
 // Watch dirs for filesystem events, and run tests when .go files are saved.
 //
 //nolint:gocyclo
-func Watch(ctx context.Context, dirs []string, clearScreen bool, run func(Event) error) error {
+func Watch(ctx context.Context, dirs []string, clearScreen, runOnStart bool, run func(Event) error) error {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("failed to create file watcher: %w", err)
@@ -49,6 +50,19 @@ func Watch(ctx context.Context, dirs []string, clearScreen bool, run func(Event)
 		return err
 	}
 
+	h := &fsEventHandler{
+		last:        time.Now(),
+		clearScreen: clearScreen,
+		fn:          run,
+	}
+	if runOnStart {
+		if err := h.runTests(Event{}); err != nil {
+			return fmt.Errorf("failed to run initial tests: %w", err)
+		}
+		// Process edits queued during the initial run without debouncing them.
+		h.last = time.Time{}
+	}
+
 	timer := time.NewTimer(maxIdleTime)
 	defer timer.Stop()
 
@@ -56,11 +70,6 @@ func Watch(ctx context.Context, dirs []string, clearScreen bool, run func(Event)
 	defer term.Reset()
 	go term.Monitor(ctx)
 
-	h := &fsEventHandler{
-		last:        time.Now(),
-		clearScreen: clearScreen,
-		fn:          run,
-	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -266,7 +275,11 @@ func (h *fsEventHandler) runTests(opts Event) error {
 		fmt.Println("\033[H\033[2J")
 	}
 
-	fmt.Printf("\nRunning tests in %v\n", opts.PkgPath)
+	if opts.PkgPath == "" {
+		fmt.Println("\nRunning tests")
+	} else {
+		fmt.Printf("\nRunning tests in %v\n", opts.PkgPath)
+	}
 
 	if err := h.fn(opts); err != nil {
 		return err

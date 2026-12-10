@@ -98,6 +98,8 @@ func setupFlags(name string) (*pflag.FlagSet, *options) {
 		"command to run after the tests have completed")
 	flags.BoolVar(&opts.watch, "watch", false,
 		"watch go files, and run tests when a file is modified")
+	flags.BoolVar(&opts.watchRunOnStart, "watch-run-on-start", false,
+		"in watch mode run the selected tests once before waiting for changes")
 	flags.BoolVar(&opts.watchClear, "watch-clear", false,
 		"in watch mode clear screen when rerun tests")
 	flags.BoolVar(&opts.watchChdir, "watch-chdir", false,
@@ -210,6 +212,7 @@ type options struct {
 	rerunFailsAbortOnDataRace    bool
 	packages                     []string
 	watch                        bool
+	watchRunOnStart              bool
 	watchClear                   bool
 	watchChdir                   bool
 	maxFails                     int
@@ -221,6 +224,9 @@ type options struct {
 }
 
 func (o options) Validate() error {
+	if o.watchRunOnStart && !o.watch {
+		return fmt.Errorf("--watch-run-on-start requires --watch")
+	}
 	if o.rerunFailsMaxAttempts > 0 && len(o.args) > 0 && !o.rawCommand && len(o.packages) == 0 {
 		return fmt.Errorf(
 			"when go test args are used with --rerun-fails " +

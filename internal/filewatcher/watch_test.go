@@ -1,6 +1,8 @@
 package filewatcher
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -11,6 +13,18 @@ import (
 	"gotest.tools/v3/env"
 	"gotest.tools/v3/fs"
 )
+
+func TestWatch_RunOnStart(t *testing.T) {
+	stop := errors.New("stop after initial run")
+	var calls int
+	err := Watch(context.Background(), []string{t.TempDir()}, false, true, func(event Event) error {
+		calls++
+		assert.Equal(t, event.PkgPath, "")
+		return stop
+	})
+	assert.Assert(t, errors.Is(err, stop))
+	assert.Equal(t, calls, 1)
+}
 
 func TestFSEventHandler_HandleEvent(t *testing.T) {
 	type testCase struct {

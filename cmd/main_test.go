@@ -63,6 +63,15 @@ func TestOptions_Validate_FromFlags(t *testing.T) {
 			name: "no flags",
 		},
 		{
+			name:     "startup run without watch",
+			args:     []string{"--watch-run-on-start"},
+			expected: "--watch-run-on-start requires --watch",
+		},
+		{
+			name: "startup run with watch",
+			args: []string{"--watch", "--watch-run-on-start"},
+		},
+		{
 			name: "rerun flag, raw command",
 			args: []string{"--rerun-fails", "--raw-command", "--", "./test-all"},
 		},
