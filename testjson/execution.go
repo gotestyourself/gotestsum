@@ -848,7 +848,7 @@ func readStderr(config ScanConfig, execution *Execution) error {
 		if isGoModuleOutput(line) || isGoDebugOutput(line) {
 			continue
 		}
-		if strings.HasPrefix(line, "warning:") {
+		if strings.HasPrefix(line, "warning:") || strings.TrimSpace(line) == "" {
 			continue
 		}
 		execution.addError(line)
