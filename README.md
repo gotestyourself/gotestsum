@@ -20,6 +20,7 @@ source with `go install gotest.tools/gotestsum@latest`. To run without installin
   or [run a compiled test binary](#executing-a-compiled-test-binary).
 
 **CI and Automation**
+- `--fail-on-test-failure` - exit non-zero if the report shows a failure even though the test command exits successfully. Defaults to trusting the test command exit status. Incompatible with `--rerun-fails` and `--watch`.
 - [`--junitfile`](#junit-xml-output) - write a JUnit XML file for integration with CI systems.
 - [`--jsonfile`](#json-file-output) - write all the [test2json](https://pkg.go.dev/cmd/test2json) input received by `gotestsum` to a file. The file
   can be used as input to [`gotestsum tool slowest`](#finding-and-skipping-slow-tests), or as a way to

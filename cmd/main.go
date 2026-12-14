@@ -45,6 +45,9 @@ func Run(name string, args []string) error {
 		fmt.Fprintf(os.Stdout, "gotestsum version %s\n", version)
 		return nil
 	case opts.watch:
+		if opts.failOnTestFailure {
+			return fmt.Errorf("--fail-on-test-failure can not be used with --watch")
+		}
 		return runWatcher(opts)
 	}
 	return run(opts)
@@ -122,6 +125,8 @@ func setupFlags(name string) (*pflag.FlagSet, *options) {
 		truthyFlag(lookEnvWithDefault("GOTESTSUM_JUNIT_HIDE_SKIPPED_TESTS", "")),
 		"omit skipped tests from the junit.xml file")
 
+	flags.BoolVar(&opts.failOnTestFailure, "fail-on-test-failure", false,
+		"exit non-zero if the test report shows failures even when the test command succeeds")
 	flags.IntVar(&opts.rerunFailsMaxAttempts, "rerun-fails", 0,
 		"rerun failed tests until they all pass, or attempts exceeds maximum. Defaults to max 2 reruns when enabled")
 	flags.BoolVar(&opts.rerunFailsAbortOnDataRace, "rerun-fails-abort-on-data-race", false,
@@ -203,6 +208,7 @@ type options struct {
 	junitProjectName             string
 	junitHideEmptyPackages       bool
 	junitHideSkippedTests        bool
+	failOnTestFailure            bool
 	rerunFailsMaxAttempts        int
 	rerunFailsMaxInitialFailures int
 	rerunFailsReportFile         string
@@ -221,6 +227,9 @@ type options struct {
 }
 
 func (o options) Validate() error {
+	if o.failOnTestFailure && o.rerunFailsMaxAttempts > 0 {
+		return fmt.Errorf("--fail-on-test-failure can not be used with --rerun-fails")
+	}
 	if o.rerunFailsMaxAttempts > 0 && len(o.args) > 0 && !o.rawCommand && len(o.packages) == 0 {
 		return fmt.Errorf(
 			"when go test args are used with --rerun-fails " +
@@ -343,6 +352,10 @@ func finishRun(opts *options, exec *testjson.Execution, exitErr error) error {
 	}
 	if err := postRunHook(opts, exec); err != nil {
 		return fmt.Errorf("post run command failed: %w", err)
+	}
+	if exitErr == nil && opts.failOnTestFailure && len(exec.Failed()) > 0 {
+		fmt.Fprintln(opts.stderr, "test command succeeded, but the test report contains failures")
+		return exitError{num: 1}
 	}
 	return exitErr
 }
