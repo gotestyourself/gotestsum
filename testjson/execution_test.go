@@ -236,6 +236,19 @@ testcache: package: input list not found: ...`
 	assert.DeepEqual(t, exec.Errors(), []string(nil))
 }
 
+func TestScanTestOutput_BlankStderrLines(t *testing.T) {
+	handler := &captureHandler{}
+	cfg := ScanConfig{
+		Stdout:  bytes.NewReader(nil),
+		Stderr:  strings.NewReader("\n \t\r\nbuild failed\n\tdetails"),
+		Handler: handler,
+	}
+	exec, err := ScanTestOutput(cfg)
+	assert.NilError(t, err)
+	assert.DeepEqual(t, handler.errs, []string{"", " \t", "build failed", "\tdetails"})
+	assert.DeepEqual(t, exec.Errors(), []string{"build failed", "\tdetails"})
+}
+
 type captureHandler struct {
 	events []TestEvent
 	errs   []string

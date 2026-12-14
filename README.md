@@ -275,10 +275,10 @@ stdout and stderr output:
   `gotestsum` will fail. If it isn't possible to change the script to avoid
   non-JSON output, you can use `--ignore-non-json-output-lines` (added in version 1.7.0)
   to ignore non-JSON lines and write them to `gotestsum`'s stderr instead.
-* Any stderr produced by the script will be considered an error (this behaviour
-  is necessary because package build errors are only reported by writing to
-  stderr, not the `test2json` stdout). Any stderr produced by tests is not
-  considered an error (it will be in the `test2json` stdout).
+* Scripts may report package build errors on stderr. Blank lines are forwarded
+  without affecting the error count, as are recognized Go module messages,
+  debug messages, build headers, and warnings. Stderr from individual tests is
+  part of the `test2json` stdout and does not count as an error.
 
 **Example: accept input from stdin**
 ```
