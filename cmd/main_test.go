@@ -550,3 +550,62 @@ func TestRun_JsonFileTimingEvents(t *testing.T) {
 	assert.NilError(t, err)
 	golden.Assert(t, string(raw), "expected-jsonfile-timing-events")
 }
+
+func TestRun_FailOnTestFailure(t *testing.T) {
+	const start = `{"Package":"pkg","Action":"start"}
+{"Package":"pkg","Test":"TestOne","Action":"run"}
+`
+	const allPassed = `{"Package":"pkg","Test":"TestOne","Action":"pass"}
+{"Package":"pkg","Action":"pass"}
+`
+	const incomplete = `{"Package":"pkg","Action":"pass"}
+`
+	for _, tc := range []struct {
+		name, end string
+		strict    bool
+		cmdExit   int
+		wantExit  int
+	}{
+		{"default trusts command", incomplete, false, 0, 0},
+		{"strict rejects missing test result", incomplete, true, 0, 1},
+		{"strict accepts pass", allPassed, true, 0, 0},
+		{"strict preserves command error", incomplete, true, 7, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cmdErr error
+			if tc.cmdExit != 0 {
+				cmdErr = newExitCode("test command failed", tc.cmdExit)
+			}
+			defer patchStartGoTestFn(func([]string) *proc {
+				return &proc{
+					cmd:    fakeWaiter{result: cmdErr},
+					stdout: strings.NewReader(start + tc.end),
+					stderr: bytes.NewReader(nil),
+				}
+			})()
+			flags, opts := setupFlags("gotestsum")
+			if tc.strict {
+				assert.NilError(t, flags.Parse([]string{"--fail-on-test-failure"}))
+			}
+			out := new(bytes.Buffer)
+			opts.stdout = out
+			stderr := new(bytes.Buffer)
+			opts.stderr = stderr
+			err := run(opts)
+			assert.Equal(t, ExitCodeWithDefault(err), tc.wantExit)
+			if tc.wantExit == 1 {
+				assert.Assert(t, strings.Contains(stderr.String(), "test report contains failures"))
+			}
+			if tc.end == incomplete {
+				assert.Assert(t, strings.Contains(out.String(), "TestOne (unknown)"), out.String())
+			}
+		})
+	}
+}
+
+func TestFailOnTestFailureIncompatibleFlags(t *testing.T) {
+	for _, flag := range []string{"--watch", "--rerun-fails"} {
+		err := Run("gotestsum", []string{"--fail-on-test-failure", flag})
+		assert.Error(t, err, "--fail-on-test-failure can not be used with "+flag)
+	}
+}
