@@ -104,6 +104,8 @@ func setupFlags(name string) (*pflag.FlagSet, *options) {
 		"in watch mode change the working directory to the directory with the modified file before running tests")
 	flags.IntVar(&opts.maxFails, "max-fails", 0,
 		"end the test run after this number of failures")
+	flags.BoolVar(&opts.failOnEmpty, "fail-on-empty", false,
+		"exit with code 4 if the run succeeds but no test passed or failed")
 
 	flags.StringVar(&opts.junitFile, "junitfile",
 		lookEnvWithDefault("GOTESTSUM_JUNITFILE", ""),
@@ -213,6 +215,7 @@ type options struct {
 	watchClear                   bool
 	watchChdir                   bool
 	maxFails                     int
+	failOnEmpty                  bool
 	version                      bool
 
 	// shims for testing
@@ -344,7 +347,27 @@ func finishRun(opts *options, exec *testjson.Execution, exitErr error) error {
 	if err := postRunHook(opts, exec); err != nil {
 		return fmt.Errorf("post run command failed: %w", err)
 	}
+	if exitErr == nil && opts.failOnEmpty && isEmptyRun(exec) {
+		fmt.Fprintln(opts.stderr, "no tests passed or failed, and --fail-on-empty is set")
+		return exitError{num: emptyRunExitCode}
+	}
 	return exitErr
+}
+
+// emptyRunExitCode is used by --fail-on-empty. It must be different from the
+// exit codes used by 'go test' (1 and 2), and by gotestsum for other errors (3).
+const emptyRunExitCode = 4
+
+// isEmptyRun returns true if no test passed or failed. Skipped tests are not
+// counted, because a run where every test was skipped did not verify anything.
+func isEmptyRun(exec *testjson.Execution) bool {
+	for _, name := range exec.Packages() {
+		pkg := exec.Package(name)
+		if len(pkg.Passed) > 0 || len(pkg.Failed) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func goTestCmdArgs(opts *options, rerunOpts rerunOpts) []string {
