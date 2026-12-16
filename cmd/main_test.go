@@ -441,6 +441,100 @@ func TestRun_RerunFails_PanicPreventsRerun(t *testing.T) {
 	assert.ErrorContains(t, err, "rerun aborted because previous run had a suspected panic", out.String())
 }
 
+func TestRun_FailOnEmpty(t *testing.T) {
+	const (
+		noTestFiles = `{"Package": "empty", "Action": "start"}
+{"Package": "empty", "Action": "output", "Output": "?   \tempty\t[no test files]\n"}
+{"Package": "empty", "Action": "skip"}
+`
+		noTestsToRun = `{"Package": "pkg", "Action": "start"}
+{"Package": "pkg", "Action": "output", "Output": "ok  \tpkg\t0.1s [no tests to run]\n"}
+{"Package": "pkg", "Action": "pass"}
+`
+		allSkipped = `{"Package": "pkg", "Action": "start"}
+{"Package": "pkg", "Test": "TestOne", "Action": "run"}
+{"Package": "pkg", "Test": "TestOne", "Action": "skip"}
+{"Package": "pkg", "Action": "pass"}
+`
+		onePassed = `{"Package": "other", "Action": "start"}
+{"Package": "other", "Test": "TestTwo", "Action": "run"}
+{"Package": "other", "Test": "TestTwo", "Action": "pass"}
+{"Package": "other", "Action": "pass"}
+`
+		oneFailed = `{"Package": "other", "Action": "start"}
+{"Package": "other", "Test": "TestTwo", "Action": "run"}
+{"Package": "other", "Test": "TestTwo", "Action": "fail"}
+{"Package": "other", "Action": "fail"}
+`
+		buildFailed = `{"Package": "broken", "Action": "start"}
+{"Package": "broken", "Action": "fail"}
+`
+	)
+	const message = "no tests passed or failed"
+
+	type testCase struct {
+		name         string
+		events       string
+		result       error
+		disabled     bool
+		expectedCode int
+		expectedMsg  bool
+	}
+
+	fn := func(t *testing.T, tc testCase) {
+		reset := patchStartGoTestFn(func([]string) *proc {
+			return &proc{
+				cmd:    fakeWaiter{result: tc.result},
+				stdout: strings.NewReader(tc.events),
+				stderr: bytes.NewReader(nil),
+			}
+		})
+		defer reset()
+
+		stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
+		err := run(&options{
+			rawCommand:  true,
+			args:        []string{"./test.test"},
+			format:      "testname",
+			failOnEmpty: !tc.disabled,
+			stdout:      stdout,
+			stderr:      stderr,
+			hideSummary: newHideSummaryValue(),
+		})
+		assert.Equal(t, ExitCodeWithDefault(err), tc.expectedCode, stdout.String())
+		assert.Equal(t, strings.Contains(stderr.String(), message), tc.expectedMsg, stderr.String())
+		assert.Assert(t, cmp.Contains(stdout.String(), "DONE"))
+	}
+
+	testCases := []testCase{
+		{name: "no events", expectedCode: 4, expectedMsg: true},
+		{name: "no test files", events: noTestFiles, expectedCode: 4, expectedMsg: true},
+		{name: "no tests to run", events: noTestsToRun, expectedCode: 4, expectedMsg: true},
+		{name: "all tests skipped", events: allSkipped, expectedCode: 4, expectedMsg: true},
+		{name: "one package has a passing test", events: noTestFiles + allSkipped + onePassed},
+		{
+			name:         "test failure keeps its exit code",
+			events:       oneFailed,
+			result:       newExitCode("failed", 1),
+			expectedCode: 1,
+		},
+		{
+			name:         "failure without any test keeps its exit code",
+			events:       buildFailed,
+			result:       newExitCode("failed", 2),
+			expectedCode: 2,
+		},
+		{name: "a failed test is not empty when the command exits 0", events: oneFailed},
+		{name: "disabled, no tests to run", events: noTestsToRun, disabled: true},
+		{name: "disabled, all tests skipped", events: allSkipped, disabled: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fn(t, tc)
+		})
+	}
+}
+
 func TestRun_InputFromStdin(t *testing.T) {
 	stdin := os.Stdin
 	t.Cleanup(func() { os.Stdin = stdin })

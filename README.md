@@ -26,6 +26,7 @@ source with `go install gotest.tools/gotestsum@latest`. To run without installin
   store the full verbose output of tests when less verbose output is printed to stdout using a compact [`--format`](#output-format).
 - [`--rerun-fails`](#re-running-failed-tests) - run failed (possibly flaky) tests again to avoid re-running the
   entire suite. Re-running individual tests can save significant time when working with flaky test suites.
+- [`--fail-on-empty`](#fail-when-no-tests-ran) - fail the run when no test passed or failed.
 
 **Local Development**
 - [`--watch`](#run-tests-when-a-file-is-saved) - every time a `.go` file is saved run the tests for the package that changed.
@@ -238,6 +239,23 @@ how you specify args to `go test`:
   gotestsum --rerun-fails --packages="./..." -- -count=2 -args -update-golden
   ```
 
+
+### Fail when no tests ran
+
+`go test` exits with 0 when no tests were run, for example when there is a typo in the
+`-run` pattern, or a build tag excludes every test file. When the `--fail-on-empty` flag
+is set, `gotestsum` will exit with code 4 if the run was successful, but no test passed or
+failed.
+
+Skipped tests are not counted, so a run where every test was skipped also exits with code 4.
+If `go test` exits with a non-zero code, that exit code is not changed. Benchmarks are not
+tests, so do not use this flag for a run that only has benchmarks (`-run='^$' -bench=.`).
+
+**Example: fail if the pattern does not match any tests**
+
+```
+gotestsum --fail-on-empty -- -run TestLogin ./...
+```
 
 ### Custom `go test` command
 
