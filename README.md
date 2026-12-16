@@ -248,7 +248,8 @@ is set, `gotestsum` will exit with code 4 if the run was successful, but no test
 failed.
 
 Skipped tests are not counted, so a run where every test was skipped also exits with code 4.
-If `go test` exits with a non-zero code, that exit code is not changed.
+If `go test` exits with a non-zero code, that exit code is not changed. Benchmarks are not
+tests, so do not use this flag for a run that only has benchmarks (`-run='^$' -bench=.`).
 
 **Example: fail if the pattern does not match any tests**
 
