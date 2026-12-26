@@ -192,7 +192,8 @@ func bucketPackages(timing map[string]time.Duration, packages []string, n uint) 
 		return timing[packages[i]] >= timing[packages[j]]
 	})
 
-	buckets := make([]bucket, n)
+	// An empty partition would run go test in the current directory.
+	buckets := make([]bucket, min(n, uint(len(packages))))
 	for _, pkg := range packages {
 		i := minBucket(buckets)
 		buckets[i].Total += timing[pkg]
