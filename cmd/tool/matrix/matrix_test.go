@@ -221,6 +221,26 @@ func TestRun(t *testing.T) {
 	assert.Equal(t, formatJSON(t, stdout), expectedMatrix)
 }
 
+func TestRunFewerPackagesThanPartitions(t *testing.T) {
+	dir := fs.NewDir(t, "timing-files",
+		fs.WithFile("report.log", `{"Action":"pass","Package":"pkg0","Elapsed":2}`))
+
+	var stdout bytes.Buffer
+	err := run(options{
+		numPartitions:      4,
+		timingFilesPattern: dir.Join("*.log"),
+		stdin:              strings.NewReader("pkg0\n"),
+		stdout:             &stdout,
+	})
+	assert.NilError(t, err)
+
+	var result matrix
+	assert.NilError(t, json.NewDecoder(&stdout).Decode(&result))
+	assert.DeepEqual(t, result.Include, []Partition{
+		{ID: 0, EstimatedRuntime: "2s", Packages: "pkg0", Description: "0 - pkg0"},
+	})
+}
+
 // expectedMatrix can be automatically updated by running tests with -update
 var expectedMatrix = `{
   "include": [
