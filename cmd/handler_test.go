@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/xml"
 	"io"
 	"os"
 	"path/filepath"
@@ -221,4 +222,42 @@ func TestEventHandler_SetupFail(t *testing.T) {
 
 	actual := text.ProcessLines(t, out, text.OpRemoveSummaryLineElapsedTime)
 	golden.Assert(t, actual, "expected/setup-fail-expected")
+}
+
+func TestWriteJUnitFile_SubtestsAsSteps(t *testing.T) {
+	t.Setenv("GOTESTSUM_JUNIT_SUBTESTS_AS_STEPS", "true")
+	t.Setenv("GOVERSION", "go7.7.7")
+	flags, opts := setupFlags("gotestsum")
+	report := filepath.Join(t.TempDir(), "junit.xml")
+	assert.NilError(t, flags.Parse([]string{"--junitfile", report}))
+	const input = `{"Package":"pkg","Test":"Test","Action":"run"}
+{"Package":"pkg","Test":"Test/first","Action":"run"}
+{"Package":"pkg","Test":"Test/second","Action":"run"}
+{"Package":"pkg","Test":"Test/second","Action":"pass"}
+{"Package":"pkg","Test":"Test/first","Action":"pass"}
+{"Package":"pkg","Test":"Test","Action":"pass"}
+{"Package":"pkg","Action":"pass"}`
+	exec, err := testjson.ScanTestOutput(testjson.ScanConfig{Stdout: strings.NewReader(input)})
+	assert.NilError(t, err)
+
+	assert.NilError(t, writeJUnitFile(opts, exec))
+	data, err := os.ReadFile(report)
+	assert.NilError(t, err)
+	var result struct {
+		Cases []struct {
+			Steps []junitxml.JUnitProperty `xml:"properties>property"`
+		} `xml:"testsuite>testcase"`
+	}
+	assert.NilError(t, xml.Unmarshal(data, &result))
+	assert.Equal(t, len(result.Cases), 1)
+	assert.DeepEqual(t, result.Cases[0].Steps, []junitxml.JUnitProperty{
+		{Name: "step[passed]", Value: "second"},
+		{Name: "step[passed]", Value: "first"},
+	})
+
+	assert.NilError(t, flags.Parse([]string{"--junitfile-subtests-as-steps=false"}))
+	assert.NilError(t, writeJUnitFile(opts, exec))
+	data, err = os.ReadFile(report)
+	assert.NilError(t, err)
+	assert.Equal(t, bytes.Count(data, []byte("<testcase ")), 3)
 }

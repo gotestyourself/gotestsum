@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,4 +153,61 @@ func Test_encodeAttributes(t *testing.T) {
 			assert.DeepEqual(t, tt.want, got)
 		})
 	}
+}
+
+func TestGenerate_SubtestsAsSteps(t *testing.T) {
+	t.Setenv("GOVERSION", "go7.7.7")
+	const input = `{"Package":"pkg","Test":"Test","Action":"run"}
+{"Package":"pkg","Test":"Test","Action":"attr","Key":"owner","Value":"build"}
+{"Package":"pkg","Test":"Test/A","Action":"run"}
+{"Package":"pkg","Test":"Test/A","Action":"pass"}
+{"Package":"pkg","Test":"Test/B","Action":"run"}
+{"Package":"pkg","Test":"Test/B","Action":"skip"}
+{"Package":"pkg","Test":"Test/C","Action":"run"}
+{"Package":"pkg","Test":"Test/C/D","Action":"run"}
+{"Package":"pkg","Test":"Test/C/D","Action":"output","Output":"unexpected value\n"}
+{"Package":"pkg","Test":"Test/C/D","Action":"fail"}
+{"Package":"pkg","Test":"Test/C","Action":"fail"}
+{"Package":"pkg","Test":"Test","Action":"fail","Elapsed":0.42}
+{"Package":"pkg","Test":"Test","Action":"run"}
+{"Package":"pkg","Test":"Test/again","Action":"run"}
+{"Package":"pkg","Test":"Test/again","Action":"pass"}
+{"Package":"pkg","Test":"Test","Action":"pass"}
+{"Package":"pkg","Action":"fail"}`
+	exec := createExecution(t, testjson.ScanConfig{Stdout: strings.NewReader(input)})
+	report := generate(exec, Config{SubtestsAsSteps: true})
+	assert.Equal(t, report.Tests, 2)
+	assert.Equal(t, report.Failures, 1)
+	suite := report.Suites[0]
+	assert.Equal(t, suite.Tests, 2)
+	assert.Equal(t, suite.Failures, 1)
+	assert.Equal(t, suite.Skipped, 0)
+	assert.Equal(t, len(suite.TestCases), 2)
+	failed, passed := suite.TestCases[0], suite.TestCases[1]
+	assert.Equal(t, failed.Name, "Test")
+	assert.Equal(t, failed.Time, "0.420000")
+	assert.Assert(t, strings.Contains(failed.Failure.Contents, "unexpected value"))
+	assert.DeepEqual(t, failed.Properties.Properties, []JUnitProperty{
+		{Name: "owner", Value: "build"},
+		{Name: "step[passed]", Value: "A"},
+		{Name: "step[skipped]", Value: "B"},
+		{Name: "step[failure]", Value: "C/D"},
+		{Name: "step[failure]", Value: "C"},
+	})
+	assert.DeepEqual(t, passed.Properties.Properties, []JUnitProperty{
+		{Name: "step[passed]", Value: "again"},
+	})
+
+	hidden := generate(exec, Config{SubtestsAsSteps: true, HideSkippedTests: true})
+	assert.Equal(t, hidden.Tests, 2)
+	assert.DeepEqual(t, hidden.Suites[0].TestCases[0].Properties.Properties, []JUnitProperty{
+		{Name: "owner", Value: "build"},
+		{Name: "step[passed]", Value: "A"},
+		{Name: "step[failure]", Value: "C/D"},
+		{Name: "step[failure]", Value: "C"},
+	})
+	flat := generate(exec, Config{})
+	assert.Equal(t, flat.Tests, 7)
+	assert.Equal(t, len(flat.Suites[0].TestCases), 7)
+	assert.Equal(t, flat.Suites[0].Skipped, 1)
 }

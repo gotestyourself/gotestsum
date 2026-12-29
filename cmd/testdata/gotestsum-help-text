@@ -16,6 +16,7 @@ Flags:
       --junitfile-hide-empty-pkg                    omit packages with no tests from the junit.xml file
       --junitfile-hide-skipped-tests                omit skipped tests from the junit.xml file
       --junitfile-project-name string               name of the project used in the junit.xml file
+      --junitfile-subtests-as-steps                 report subtests as step properties of the top-level testcase
       --junitfile-testcase-classname field-format   format the testcase classname field as: full, relative, short (default full)
       --junitfile-testsuite-name field-format       format the testsuite name field as: full, relative, short (default full)
       --max-fails int                               end the test run after this number of failures

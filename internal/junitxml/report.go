@@ -44,6 +44,7 @@ type JUnitTestSuite struct {
 
 // JUnitTestCase is a single test case with its result.
 type JUnitTestCase struct {
+	id          int
 	XMLName     xml.Name          `xml:"testcase"`
 	Classname   string            `xml:"classname,attr"`
 	Name        string            `xml:"name,attr"`
@@ -84,6 +85,7 @@ type Config struct {
 	FormatTestCaseClassname FormatFunc
 	HideEmptyPackages       bool
 	HideSkippedTests        bool
+	SubtestsAsSteps         bool
 	// This is used for tests to have a consistent timestamp
 	customTimestamp string
 	customElapsed   string
@@ -127,6 +129,11 @@ func generate(exec *testjson.Execution, cfg Config) JUnitTestSuites {
 			continue
 		}
 
+		if cfg.SubtestsAsSteps && cfg.HideSkippedTests {
+			// Keep the execution available for other reports after filtering steps.
+			view := *pkg
+			pkg = &view
+		}
 		if cfg.HideSkippedTests && len(pkg.Skipped) > 0 {
 			pkg.Total -= len(pkg.Skipped)
 			pkg.Skipped = nil
@@ -141,6 +148,11 @@ func generate(exec *testjson.Execution, cfg Config) JUnitTestSuites {
 			Failures:   len(pkg.Failed),
 			Skipped:    len(pkg.Skipped),
 			Timestamp:  cfg.customTimestamp,
+		}
+		if cfg.SubtestsAsSteps {
+			junitpkg.groupSubtests(pkg)
+			suites.Tests -= pkg.Total - junitpkg.Tests
+			suites.Failures -= len(pkg.Failed) - junitpkg.Failures
 		}
 		if cfg.customTimestamp == "" {
 			junitpkg.Timestamp = pkg.Start.Format(time.RFC3339)
@@ -231,8 +243,60 @@ func packageTestCases(pkg *testjson.Package, formatClassname FormatFunc) []JUnit
 	return cases
 }
 
+// groupSubtests keeps each top-level result and attaches the steps of that
+// particular invocation. Unmatched subtests stay visible in partial reports.
+func (s *JUnitTestSuite) groupSubtests(pkg *testjson.Package) {
+	byID := make(map[int]*JUnitTestCase, len(s.TestCases))
+	for i := range s.TestCases {
+		tc := &s.TestCases[i]
+		byID[tc.id] = tc
+	}
+	for i := range s.TestCases {
+		parent := &s.TestCases[i]
+		var output strings.Builder
+		for id := range pkg.CompletedSubTests(parent.id) {
+			step := byID[id]
+			if step == nil {
+				continue // hidden skipped test
+			}
+			switch {
+			case step.Failure != nil:
+				if parent.Failure == nil {
+					// Keep failures visible even in incomplete or inconsistent input.
+					continue
+				}
+				output.WriteString(step.Failure.Contents)
+				s.Failures--
+				parent.addStep(step, "step[failure]")
+			case step.SkipMessage != nil:
+				s.Skipped--
+				parent.addStep(step, "step[skipped]")
+			default:
+				parent.addStep(step, "step[passed]")
+			}
+			delete(byID, id)
+			s.Tests--
+		}
+		if output.Len() > 0 {
+			parent.Failure.Contents += output.String()
+		}
+	}
+	s.TestCases = slices.DeleteFunc(s.TestCases, func(tc JUnitTestCase) bool {
+		return byID[tc.id] == nil
+	})
+}
+
+func (tc *JUnitTestCase) addStep(step *JUnitTestCase, name string) {
+	if tc.Properties == nil {
+		tc.Properties = &JUnitProperties{}
+	}
+	_, path, _ := strings.Cut(step.Name, "/")
+	tc.Properties.Properties = append(tc.Properties.Properties, JUnitProperty{Name: name, Value: path})
+}
+
 func newJUnitTestCase(tc testjson.TestCase, formatClassname FormatFunc) JUnitTestCase {
 	return JUnitTestCase{
+		id:         tc.ID,
 		Classname:  formatClassname(tc.Package),
 		Name:       tc.Test.Name(),
 		Time:       formatDurationAsSeconds(tc.Elapsed),
