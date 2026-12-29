@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -88,10 +90,10 @@ type Package struct {
 	// elapsed time reported by the pass or fail event for the package.
 	elapsed time.Duration
 
-	// mapping of root TestCase ID to all sub test IDs. Used to mitigate
-	// github.com/golang/go/issues/29755, and github.com/golang/go/issues/40771.
-	// In the future when those bug are fixed this mapping can likely be removed.
-	subTests map[int][]int
+	// Subtests indexed by root TestCase ID. Output attribution needs start
+	// order, including unfinished tests (golang/go#29755 and golang/go#40771).
+	// Reports need completion order across passed, failed and skipped tests.
+	subTests map[int]subTestIDs
 
 	// output printed by test cases, indexed by TestCase.ID. Package output is
 	// saved with key 0.
@@ -133,6 +135,18 @@ func (p *Package) Result() Action {
 // pass or fail event for the package.
 func (p *Package) Elapsed() time.Duration {
 	return p.elapsed
+}
+
+type subTestIDs struct {
+	started   []int
+	completed []int
+}
+
+// CompletedSubTests yields the IDs of all descendants of a top-level test
+// in completion order, including nested subtests. The ID identifies a single
+// invocation even when the same test runs more than once.
+func (p *Package) CompletedSubTests(rootID int) iter.Seq[int] {
+	return slices.Values(p.subTests[rootID].completed)
 }
 
 // TestCases returns all the test cases.
@@ -196,7 +210,7 @@ func (p *Package) OutputLines(tc TestCase) []string {
 
 	result := make([]string, 0, len(lines)+1)
 	result = append(result, lines...)
-	for _, sub := range p.subTests[tc.ID] {
+	for _, sub := range p.subTests[tc.ID].started {
 		result = append(result, p.output[sub]...)
 	}
 	return result
@@ -244,7 +258,7 @@ func (p *Package) removeOutput(id int) {
 	delete(p.output, id)
 
 	skipped := tcIDSet(p.Skipped)
-	for _, sub := range p.subTests[id] {
+	for _, sub := range p.subTests[id].started {
 		if _, isSkipped := skipped[sub]; !isSkipped {
 			delete(p.output, sub)
 		}
@@ -322,7 +336,7 @@ func rootTestPassed(p *Package, subtest TestCase) bool {
 			continue
 		}
 
-		for _, subID := range p.subTests[tc.ID] {
+		for _, subID := range p.subTests[tc.ID].started {
 			if subID == subtest.ID {
 				return true
 			}
@@ -366,7 +380,7 @@ func newPackage() *Package {
 	return &Package{
 		output:   make(map[int][]string),
 		running:  make(map[string]TestCase),
-		subTests: make(map[int][]int),
+		subTests: make(map[int]subTestIDs),
 	}
 }
 
@@ -453,7 +467,9 @@ func (p *Package) addTestEvent(event TestEvent) {
 		if tc.Test.IsSubTest() {
 			root, _ := TestName(event.Test).Split()
 			rootID := p.running[root].ID
-			p.subTests[rootID] = append(p.subTests[rootID], tc.ID)
+			ids := p.subTests[rootID]
+			ids.started = append(ids.started, tc.ID)
+			p.subTests[rootID] = ids
 		}
 		return
 	}
@@ -490,17 +506,22 @@ func (p *Package) addTestEvent(event TestEvent) {
 	delete(p.running, event.Test)
 	tc.Elapsed = elapsedDuration(event.Elapsed)
 
+	if tc.Test.IsSubTest() {
+		root, _ := tc.Test.Split()
+		if parent, ok := p.running[root]; ok {
+			ids := p.subTests[parent.ID]
+			ids.completed = append(ids.completed, tc.ID)
+			p.subTests[parent.ID] = ids
+			if event.Action == ActionFail {
+				parent.hasSubTestFailed = true
+				p.running[root] = parent
+			}
+		}
+	}
+
 	switch event.Action {
 	case ActionFail:
 		p.Failed = append(p.Failed, tc)
-
-		// If this is a subtest, mark the root test as having a failed subtest
-		if tc.Test.IsSubTest() {
-			root, _ := TestName(event.Test).Split()
-			rootTestCase := p.running[root]
-			rootTestCase.hasSubTestFailed = true
-			p.running[root] = rootTestCase
-		}
 	case ActionSkip:
 		p.Skipped = append(p.Skipped, tc)
 

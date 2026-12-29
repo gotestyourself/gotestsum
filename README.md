@@ -117,6 +117,15 @@ accept the following values:
 * `relative` - a package path relative to the root of the repository
 * `full` - the full package path (default)
 
+Use `--junitfile-subtests-as-steps` or set `GOTESTSUM_JUNIT_SUBTESTS_AS_STEPS=true`
+to report each top-level test as one JUnit testcase. Completed subtests become
+properties in completion order. For example, a successful `TestLogin/token/refresh`
+adds `<property name="step[passed]" value="token/refresh"></property>` to `TestLogin`.
+Failures use `step[failure]` and include the subtest output in the parent failure.
+Skipped steps use `step[skipped]` unless `--junitfile-hide-skipped-tests` is set.
+The testcase keeps the top-level test's duration and `T.Attr` properties. Each
+step records only the subtest's outcome and relative name. The XML totals count
+testcases. The terminal summary still counts all tests.
 
 Note: If Go is not installed, or the `go` binary is not in `PATH`, the `GOVERSION`
 environment variable can be set to remove the "failed to lookup go version for junit xml"

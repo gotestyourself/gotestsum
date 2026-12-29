@@ -121,6 +121,9 @@ func setupFlags(name string) (*pflag.FlagSet, *options) {
 	flags.BoolVar(&opts.junitHideSkippedTests, "junitfile-hide-skipped-tests",
 		truthyFlag(lookEnvWithDefault("GOTESTSUM_JUNIT_HIDE_SKIPPED_TESTS", "")),
 		"omit skipped tests from the junit.xml file")
+	flags.BoolVar(&opts.junitSubtestsAsSteps, "junitfile-subtests-as-steps",
+		truthyFlag(lookEnvWithDefault("GOTESTSUM_JUNIT_SUBTESTS_AS_STEPS", "")),
+		"report subtests as step properties of the top-level testcase")
 
 	flags.IntVar(&opts.rerunFailsMaxAttempts, "rerun-fails", 0,
 		"rerun failed tests until they all pass, or attempts exceeds maximum. Defaults to max 2 reruns when enabled")
@@ -203,6 +206,7 @@ type options struct {
 	junitProjectName             string
 	junitHideEmptyPackages       bool
 	junitHideSkippedTests        bool
+	junitSubtestsAsSteps         bool
 	rerunFailsMaxAttempts        int
 	rerunFailsMaxInitialFailures int
 	rerunFailsReportFile         string
